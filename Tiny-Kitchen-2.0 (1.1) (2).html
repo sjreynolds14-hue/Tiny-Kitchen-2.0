@@ -67,6 +67,15 @@
             background: #171923; color: white; font-size: 15px; font-weight: 600; margin-bottom: 14px; outline: none;
         }
         input[type="text"]:focus { border-color: #ffca28; }
+        .customization-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 12px; }
+        .customization-row label { margin-bottom: 4px; }
+        .customization-row select {
+            width: 100%; min-height: 38px; border: 2px solid #4a5568; border-radius: 8px;
+            background: #171923; color: white; padding: 7px 8px; font-weight: 700;
+        }
+        .outfit-options { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+        .outfit-options button { width: auto; flex: 1 1 118px; padding: 8px; font-size: 10px; background: #4a5568; color: white; }
+        .outfit-options button.active { background: #805ad5; box-shadow: 0 0 10px rgba(128,90,213,.7); }
 
         button {
             width: 100%; padding: 13px; border: none; border-radius: 10px; font-weight: 800;
@@ -244,6 +253,32 @@
                     <button class="color-btn" type="button" data-name="Black" data-color="#263238" style="background: #263238;" aria-label="Black" aria-pressed="false" title="Black"></button>
                     <button id="gold-color-btn" class="color-btn" type="button" data-name="Metallic Gold" data-color="#d4af37" style="background: linear-gradient(135deg, #fff1a8, #d4af37 48%, #8b6914);" aria-label="Metallic Gold (locked)" aria-pressed="false" title="Metallic Gold (locked)" hidden></button>
                 </div>
+                <div class="customization-row">
+                    <div>
+                        <label for="body-style">Body Style</label>
+                        <select id="body-style" onchange="changeBodyStyle(this.value)">
+                            <option value="classic">Classic Wibbley</option>
+                            <option value="wobbler">Wobbler Battler</option>
+                            <option value="heavy">Kitchen Heavy</option>
+                            <option value="bot">Robot Runner</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="outfit-style">Themed Outfit</label>
+                        <select id="outfit-style" onchange="changeOutfitStyle(this.value)">
+                            <option value="none">No Outfit</option>
+                            <option value="heavy">Heavy Kitchen</option>
+                            <option value="chef">Royal Chef</option>
+                            <option value="guard">Pantry Guard</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="outfit-options" aria-label="Quick outfit accessories">
+                    <button type="button" data-accessory="ushanka" onclick="toggleAccessory('ushanka')">Ushanka</button>
+                    <button type="button" data-accessory="scarf" onclick="toggleAccessory('scarf')">Red Scarf</button>
+                    <button type="button" data-accessory="mittens" onclick="toggleAccessory('mittens')">Work Mittens</button>
+                    <button type="button" data-accessory="sandwich" onclick="toggleAccessory('sandwich')">Sandwich</button>
+                </div>
             </div>
         </div>
 
@@ -320,6 +355,10 @@
                 <option value="orderUp">Order Up</option>
                 <option value="combat">Kitchen Bonk</option>
                 <option value="raid">Wobble King Raid</option>
+                <option value="recipe">Recipe Race</option>
+                <option value="panstack">Pan Stack</option>
+                <option value="sinksurf">Sink Surf</option>
+                <option value="robotBoss">Robot Kitchen Boss</option>
                 <option value="guardian">Gilded Guardian (Wobble Nebula required)</option>
             </select>
             <button onclick="forceSelectedMinigame()">Force Minigame</button>
@@ -359,6 +398,14 @@
 <script>
 // --- STATE ---
 let peer, myId, hostPeerId = null, myName = "Wibbley", myColor = '#e53935', selectedColorLabel = 'Red', isHost = false, inGame = false;
+let selectedBodyStyle = localStorage.getItem('wobble-kitchen-body-style') || 'classic';
+let selectedOutfit = localStorage.getItem('wobble-kitchen-outfit') || 'none';
+let selectedAccessories;
+try {
+    selectedAccessories = new Set(JSON.parse(localStorage.getItem('wobble-kitchen-accessories') || '[]').filter(id => ['ushanka','scarf','mittens','sandwich'].includes(id)));
+} catch (error) {
+    selectedAccessories = new Set();
+}
 let pendingRoomProbes = {};
 let controlsHintTimeout = null;
 let connections = {}, remotePlayers = {}, localStream = null, micEnabled = false, myScore = 0;
@@ -406,6 +453,7 @@ let goldBossAttackCooldowns = {}, guardianHatOwners = new Set(), goldBossLastImp
 let goldBossSoundAttackKey = null, goldBossNextWaveCheckAt = 0;
 let goldBossFireballMesh = null, goldBossFireballAttackKey = null, goldBossHudLastUpdateAt = 0;
 let goldBossMoveAccumulator = 0;
+let robotBossState = null, robotBossMesh = null, recipeItems = [], panStackGoal = null, sinkSurfGoal = null;
 const GOLD_BOSS_MAX_HEALTH = 500, GOLD_BOSS_DAMAGE = 14, GOLD_BOSS_ATTACK_RANGE = 6, GOLD_BOSS_TARGET_RANGE = 12;
 const GOLD_BOSS_DASH_TARGET_RANGE = 21, GOLD_BOSS_DASH_OVERSHOOT = 7;
 const GOLD_BOSS_TELEPORT_TARGET_RANGE = 24, GOLD_BOSS_TELEPORT_RANGE = 30;
@@ -417,7 +465,7 @@ const BOT_PERSONALITIES = ['Explorer', 'Daredevil', 'Snack Seeker', 'Strategist'
 // --- MINIGAMES & 2-MINUTE AUTO-ROTATION ---
 const MIN_MINIGAME_DELAY_SEC = 60;
 const MAX_MINIGAME_DELAY_SEC = 60;
-const MINIGAME_MODES = ['crumbs', 'koth', 'lava', 'hide', 'tag', 'combat', 'foodfight', 'orderUp', 'raid'];
+const MINIGAME_MODES = ['crumbs', 'koth', 'lava', 'hide', 'tag', 'combat', 'foodfight', 'orderUp', 'raid', 'recipe', 'panstack', 'sinksurf', 'robotBoss'];
 let activeMinigame = null, mgEndTime = 0, nextAutoMgTime = 0, mgInterval = null, minigamesPlayedThisMatch = 0;
 let mainMenuOpen = false;
 let activeRoundModifier = null;
@@ -1033,14 +1081,14 @@ function setupConnection(conn) {
             return;
         }
         connections[conn.peer] = conn;
-        conn.send({ type: 'intro', name: myName, color: myColor, score: myScore, hat: selectedHat, ownedHats: [...ownedHats], goldSkin: goldSkinEnabled, peers: Object.keys(connections) });
+        conn.send({ type: 'intro', name: myName, color: myColor, score: myScore, hat: selectedHat, ownedHats: [...ownedHats], goldSkin: goldSkinEnabled, bodyStyle: selectedBodyStyle, outfit: selectedOutfit, accessories: [...selectedAccessories], peers: Object.keys(connections) });
         if (isHost) {
             Object.keys(botPlayers).forEach(id => conn.send({ type: 'bot_join', bot: botSnapshot(id) }));
             if (goldBossState) conn.send({ type: 'gold_boss_state', state: goldBossState });
             if (goldBossDefeated) conn.send({ type: 'gold_skin_unlock' });
             if (kitchenHazard) conn.send({ type: 'kitchen_hazard', hazard: kitchenHazard });
             if (activeMinigame) {
-                conn.send({ type: 'mg_start', mode: activeMinigame, endTime: mgEndTime, crumbs: crumbs.map(c => ({ id: c.id, x: c.x, y: c.y, z: c.z, active: c.active })), hideSeek, tagItId, combat: combatState, raid: raidState, lavaStartAt, roundModifier: activeRoundModifier, orderUp: orderUpState });
+                conn.send({ type: 'mg_start', mode: activeMinigame, endTime: mgEndTime, crumbs: crumbs.map(c => ({ id: c.id, x: c.x, y: c.y, z: c.z, active: c.active })), hideSeek, tagItId, combat: combatState, raid: raidState, lavaStartAt, roundModifier: activeRoundModifier, orderUp: orderUpState, robotBoss: robotBossState });
                 if (activeMinigame === 'lava') conn.send({ type: 'lava_sync', height: lavaHeight, startAt: lavaStartAt, geyser: lavaGeyser });
             } else {
                 conn.send({ type: 'mg_schedule', nextTime: nextAutoMgTime });
@@ -1103,6 +1151,19 @@ function setupConnection(conn) {
             } else {
                 setStatus(data.message || 'The server rejected that name.');
             }
+        } else if (data.type === 'character_customization' && remotePlayers[conn.peer]) {
+            remotePlayers[conn.peer].bodyStyle = ['classic','wobbler','heavy','bot'].includes(data.bodyStyle) ? data.bodyStyle : 'classic';
+            remotePlayers[conn.peer].outfit = ['none','heavy','chef','guard'].includes(data.outfit) ? data.outfit : 'none';
+            remotePlayers[conn.peer].accessories = Array.isArray(data.accessories) ? data.accessories : [];
+            const rebuilt = createWibbleyMesh(remotePlayers[conn.peer].color, remotePlayers[conn.peer].name, remotePlayers[conn.peer].hat, remotePlayers[conn.peer].name, remotePlayers[conn.peer].bodyStyle, remotePlayers[conn.peer].outfit, remotePlayers[conn.peer].accessories);
+            rebuilt.group.position.copy(remotePlayers[conn.peer].mesh.position);
+            rebuilt.group.rotation.copy(remotePlayers[conn.peer].mesh.rotation);
+            scene.remove(remotePlayers[conn.peer].mesh);
+            scene.add(rebuilt.group);
+            Object.assign(remotePlayers[conn.peer], { mesh: rebuilt.group, lArm: rebuilt.lArm, rArm: rebuilt.rArm, lLeg: rebuilt.lLeg, rLeg: rebuilt.rLeg, mat: rebuilt.mat });
+            if (remotePlayers[conn.peer].goldSkin) applyGoldSkinToPlayer(conn.peer);
+            setWibbleyGhost(rebuilt.group, remotePlayers[conn.peer].ghost === true);
+            if (['combat','raid','guardian'].includes(activeMinigame)) setCombatSpatulas(true);
         } else if (data.type === 'player_name' && !isHost && conn.peer === hostPeerId &&
             typeof data.id === 'string' && typeof data.name === 'string') {
             applyPlayerName(data.id, data.name.trim().slice(0, 18));
@@ -1117,7 +1178,7 @@ function setupConnection(conn) {
             }
             if (!isHost && conn.peer !== hostPeerId && isPlayerNameTaken(incomingName, conn.peer)) return;
             addChatMessage("System", `${incomingName} joined!`, "#63b3ed");
-            spawnRemotePlayer(conn.peer, incomingName, data.color, data.score || 0, data.hat || 'none');
+            spawnRemotePlayer(conn.peer, incomingName, data.color, data.score || 0, data.hat || 'none', false, { x: 0, y: 0, z: 15 }, data.bodyStyle || 'classic', data.outfit || 'none', data.accessories || []);
             if (remotePlayers[conn.peer]) {
                 remotePlayers[conn.peer].goldSkin = data.goldSkin === true;
                 remotePlayers[conn.peer].wearsNebulaHat = data.hat === 'wobbleNebula';
@@ -1166,6 +1227,14 @@ function setupConnection(conn) {
                 player.personality = bot.personality || player.personality || 'Explorer';
                 if (activeMinigame === 'lava' && bot.lavaAlive === false) setWibbleyGhost(player.mesh, true);
             });
+        } else if (data.type === 'robot_boss_bonk' && isHost) {
+            bonkRobotBoss(conn.peer);
+        } else if (data.type === 'robot_boss_state' && conn.peer === hostPeerId) {
+            if (data.state && robotBossState) {
+                robotBossState = { ...robotBossState, ...data.state };
+                if (robotBossMesh) robotBossMesh.position.set(robotBossState.x, robotBossState.y, robotBossState.z);
+                document.getElementById('mg-desc').innerText = `Mixer Destroyer health: ${robotBossState.health} / ${robotBossState.maxHealth}`;
+            }
         } else if (data.type === 'combat_attack' && isHost) {
             performCombatAttack(conn.peer);
         } else if (data.type === 'foodfight_attack' && isHost) {
@@ -1236,7 +1305,7 @@ function setupConnection(conn) {
             }
             setWibbleyHat(remotePlayers[conn.peer].mesh, hatId);
         } else if (data.type === 'mg_start') {
-            applyMinigameStart(data.mode, data.endTime, data.crumbs, data.hideSeek, data.tagItId, data.combat, data.raid, data.lavaStartAt, data.roundModifier, data.orderUp);
+            applyMinigameStart(data.mode, data.endTime, data.crumbs, data.hideSeek, data.tagItId, data.combat, data.raid, data.lavaStartAt, data.roundModifier, data.orderUp, data.robotBoss);
         } else if (data.type === 'mg_stop') {
             applyMinigameStop(data.winnerText, data.nextTime, data.tagWinnerIds, data.combatWinnerId, data.raidWinnerIds, data.raidUnlockIds);
         } else if (data.type === 'hide_tag') {
@@ -1317,6 +1386,76 @@ function addScore(pts) {
     updateWalletDisplay();
     updateLeaderboard();
     broadcast({ type: 'score', score: myScore });
+}
+
+function saveCustomization() {
+    localStorage.setItem('wobble-kitchen-body-style', selectedBodyStyle);
+    localStorage.setItem('wobble-kitchen-outfit', selectedOutfit);
+    localStorage.setItem('wobble-kitchen-accessories', JSON.stringify([...selectedAccessories]));
+}
+
+function changeBodyStyle(style) {
+    if (!['classic','wobbler','heavy','bot'].includes(style)) return;
+    selectedBodyStyle = style;
+    saveCustomization();
+    refreshCustomizationPreview();
+    broadcast({ type: 'character_customization', bodyStyle: selectedBodyStyle, outfit: selectedOutfit, accessories: [...selectedAccessories] });
+}
+
+function changeOutfitStyle(outfit) {
+    if (!['none','heavy','chef','guard'].includes(outfit)) return;
+    selectedOutfit = outfit;
+    if (outfit === 'heavy') {
+        selectedAccessories.add('ushanka');
+        selectedAccessories.add('scarf');
+    }
+    saveCustomization();
+    refreshCustomizationPreview();
+    updateAccessoryButtons();
+    broadcast({ type: 'character_customization', bodyStyle: selectedBodyStyle, outfit: selectedOutfit, accessories: [...selectedAccessories] });
+}
+
+function toggleAccessory(id) {
+    if (selectedAccessories.has(id)) selectedAccessories.delete(id);
+    else selectedAccessories.add(id);
+    saveCustomization();
+    refreshCustomizationPreview();
+    updateAccessoryButtons();
+    broadcast({ type: 'character_customization', bodyStyle: selectedBodyStyle, outfit: selectedOutfit, accessories: [...selectedAccessories] });
+}
+
+function updateAccessoryButtons() {
+    document.querySelectorAll('[data-accessory]').forEach(button => {
+        button.classList.toggle('active', selectedAccessories.has(button.dataset.accessory));
+        button.setAttribute('aria-pressed', String(selectedAccessories.has(button.dataset.accessory)));
+    });
+}
+
+function refreshCustomizationPreview() {
+    if (previewWibbley) {
+        const oldGroup = previewWibbley.group;
+        oldGroup.parent?.remove(oldGroup);
+        previewWibbley = createWibbleyMesh(myColor, null, selectedHat, document.getElementById('username').value);
+        previewScene.add(previewWibbley.group);
+    }
+    if (playerGroup && inGame) {
+        const position = playerGroup.position.clone();
+        const rotation = playerGroup.rotation.clone();
+        const rebuilt = createWibbleyMesh(myColor, null, selectedHat, myName);
+        rebuilt.group.position.copy(position);
+        rebuilt.group.rotation.copy(rotation);
+        scene.remove(playerGroup);
+        scene.add(rebuilt.group);
+        playerGroup = rebuilt.group;
+        leftArm = rebuilt.lArm;
+        rightArm = rebuilt.rArm;
+        leftLeg = rebuilt.lLeg;
+        rightLeg = rebuilt.rLeg;
+        playerMat = rebuilt.mat;
+        if (goldSkinEnabled) applyGoldSkinToPlayer(myId);
+        setWibbleyGhost(rebuilt.group, false);
+        if (['combat','raid','guardian'].includes(activeMinigame)) setCombatSpatulas(true);
+    }
 }
 
 function updateWalletDisplay() {
@@ -2220,6 +2359,11 @@ function getLavaGeyserTotalDuration(geyser) {
 
 function clearMinigameObjects() {
     crumbs.forEach(c => scene.remove(c.mesh)); crumbs = [];
+    recipeItems.forEach(item => scene.remove(item.mesh)); recipeItems = [];
+    if (panStackGoal) { scene.remove(panStackGoal); panStackGoal = null; }
+    if (sinkSurfGoal) { scene.remove(sinkSurfGoal); sinkSurfGoal = null; }
+    if (robotBossMesh) { scene.remove(robotBossMesh); robotBossMesh = null; }
+    robotBossState = null;
     clearOrderUpVisuals();
     orderUpState = null;
     foodFightEffects.forEach(effect => {
@@ -2271,7 +2415,7 @@ function hostStartMinigame(mode, force = false) {
     if (activeMinigame) hostStopMinigame(true);
     minigamesPlayedThisMatch = roundNumber;
     const endTime = mode === 'combat' || mode === 'foodfight' ? 0 : Date.now() +
-        (mode === 'lava' ? 60 : mode === 'raid' || mode === 'guardian' || mode === 'orderUp' ? 90 : 60) * 1000;
+        (mode === 'lava' ? 60 : mode === 'raid' || mode === 'guardian' || mode === 'orderUp' || mode === 'robotBoss' ? 90 : 60) * 1000;
     const roundLavaStartAt = mode === 'lava' ? Date.now() + LAVA_WARNING_MS : 0;
     const crumbData = mode === 'crumbs' ? CRUMB_LOCATIONS.map((p, id) => ({ id, ...p, active: true })) : [];
     const hideSeekData = mode === 'hide' ? createHideSeekRound() : null;
@@ -2282,7 +2426,7 @@ function hostStartMinigame(mode, force = false) {
     const roundModifier = Math.random() < 0.25
         ? ROUND_MODIFIERS[Math.floor(Math.random() * ROUND_MODIFIERS.length)]
         : null;
-    applyMinigameStart(mode, endTime, crumbData, hideSeekData, tagPlayerId, combatData, raidData, roundLavaStartAt, roundModifier, orderUpData);
+    applyMinigameStart(mode, endTime, crumbData, hideSeekData, tagPlayerId, combatData, raidData, roundLavaStartAt, roundModifier, orderUpData, null);
     broadcast({ type: 'mg_start', mode, endTime, crumbs: crumbData, hideSeek: hideSeekData, tagItId: tagPlayerId, combat: combatData, raid: raidData, lavaStartAt: roundLavaStartAt, roundModifier, orderUp: orderUpData });
     if (mode === 'guardian') {
         goldBossState = {
@@ -3028,7 +3172,7 @@ function setGoldBossFireball(attack) {
 
 function isGoldBossPositionClear(x, z) {
     const radius = GOLD_BOSS_COLLISION_RADIUS;
-    if (x < -82 || x > 82 || z < -82 || z > 82) return false;
+    if (x < -120 || x > 120 || z < -120 || z > 120) return false;
     return !colliders.some(box =>
         box.maxY > 0.75 && box.minY < GOLD_BOSS_COLLISION_HEIGHT &&
         x + radius > box.minX && x - radius < box.maxX &&
@@ -3038,7 +3182,7 @@ function isGoldBossPositionClear(x, z) {
 
 function isRaidBossPositionClear(x, z) {
     const radius = RAID_BOSS_COLLISION_RADIUS;
-    if (x < -82 || x > 82 || z < -82 || z > 82) return false;
+    if (x < -120 || x > 120 || z < -120 || z > 120) return false;
     return !colliders.some(box =>
         box.maxY > 0.75 && box.minY < RAID_BOSS_COLLISION_HEIGHT &&
         x + radius > box.minX && x - radius < box.maxX &&
@@ -4117,7 +4261,28 @@ function hostStopMinigame(silent = false) {
     broadcast({ type: 'mg_stop', winnerText: silent ? null : winnerText, nextTime: nextAutoMgTime, tagWinnerIds });
 }
 
-function applyMinigameStart(mode, endTime, crumbData, hideSeekData = null, initialTagItId = null, combatData = null, raidData = null, initialLavaStartAt = 0, initialRoundModifier = null, orderUpData = null) {
+function createRobotBossMesh() {
+    const group = new THREE.Group();
+    const metal = new THREE.MeshStandardMaterial({ color: 0x718096, metalness: 0.72, roughness: 0.28, flatShading: true });
+    const red = new THREE.MeshStandardMaterial({ color: 0xe53e3e, emissive: 0x7f1d1d, emissiveIntensity: 0.35, flatShading: true });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(5.2, 4.8, 3.8), metal); body.position.y = 3.2; body.castShadow = true; group.add(body);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.2, 3.0), metal); head.position.y = 7.0; head.castShadow = true; group.add(head);
+    for (const side of [-1, 1]) {
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 4.6, 8), metal);
+        arm.position.set(side * 3.5, 3.8, 0); arm.rotation.z = side * 0.18; arm.castShadow = true; group.add(arm);
+        const drill = new THREE.Mesh(new THREE.ConeGeometry(1.05, 3.2, 8), red);
+        drill.position.set(side * 4.3, 1.2, 0); drill.rotation.z = side * 0.3; drill.castShadow = true; group.add(drill);
+    }
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), red);
+    eye.position.set(0, 7.1, -1.55); group.add(eye);
+    const mixer = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 5.8, 8), red);
+    mixer.position.set(0, 9.2, 0); mixer.rotation.z = 0.12; mixer.castShadow = true; group.add(mixer);
+    group.userData.mixer = mixer;
+    group.userData.eye = eye;
+    return group;
+}
+
+function applyMinigameStart(mode, endTime, crumbData, hideSeekData = null, initialTagItId = null, combatData = null, raidData = null, initialLavaStartAt = 0, initialRoundModifier = null, orderUpData = null, robotBossData = null) {
     clearMinigameObjects();
     setRaidTelegraph(null);
     if (playerGroup) setWibbleyGhost(playerGroup, false);
@@ -4205,7 +4370,7 @@ function applyMinigameStart(mode, endTime, crumbData, hideSeekData = null, initi
         descEl.innerText = `Climb! The lava starts rising in ${Math.ceil((lavaStartAt - Date.now()) / 1000)} seconds!`;
         addChatMessage("Minigame", `THE FLOOR IS LAVA started! You have ${Math.ceil((lavaStartAt - Date.now()) / 1000)} seconds to climb!`, "#fc8181");
         if (playerGroup) setWibbleyGhost(playerGroup, false);
-        lavaMesh = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), new THREE.MeshBasicMaterial({ color: 0x8b0000, transparent: true, opacity: 0.84, side: THREE.DoubleSide }));
+        lavaMesh = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshBasicMaterial({ color: 0x8b0000, transparent: true, opacity: 0.84, side: THREE.DoubleSide }));
         lavaMesh.rotation.x = -Math.PI / 2; lavaMesh.position.y = lavaHeight; scene.add(lavaMesh);
         if (isHost) broadcast({ type: 'lava_sync', height: lavaHeight, startAt: lavaStartAt, geyser: null });
     } else if (mode === 'hide') {
@@ -4232,6 +4397,45 @@ function applyMinigameStart(mode, endTime, crumbData, hideSeekData = null, initi
         document.getElementById('mg-timer').innerText = "Work together!";
         updateOrderUpHud();
         addChatMessage("Order Up", "Gather the requested ingredients and carry them to the glowing station. Complete orders for points!", "#68d391");
+    } else if (mode === 'recipe') {
+        titleEl.innerText = "Recipe Race";
+        descEl.innerText = "Collect ingredients around the expanded kitchen!";
+        const locations = [
+            {x:92,z:104,y:1.2,color:0xe53e3e},
+            {x:-100,z:100,y:24,color:0x68d391},
+            {x:42,z:-78,y:21,color:0xf6e05e},
+            {x:-60,z:-65,y:52,color:0x63b3ed},
+            {x:100,z:-100,y:1.2,color:0xf687b3}
+        ];
+        locations.forEach((location, index) => {
+            const mesh = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6), new THREE.MeshStandardMaterial({ color: location.color, emissive: location.color, emissiveIntensity: 0.25, flatShading: true }));
+            mesh.position.set(location.x, location.y, location.z);
+            scene.add(mesh);
+            recipeItems.push({ ...location, index, mesh, active: true });
+        });
+        addChatMessage("Recipe Race", "Collect the glowing recipe ingredients for 10 points each!", "#68d391");
+    } else if (mode === 'panstack') {
+        titleEl.innerText = "Pan Stack";
+        descEl.innerText = "Climb to the glowing pan and hold the summit!";
+        panStackGoal = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 7.5, 0.5, 24), new THREE.MeshStandardMaterial({ color: 0x63b3ed, emissive: 0x3182ce, emissiveIntensity: 0.45, metalness: 0.5, roughness: 0.35 }));
+        panStackGoal.position.set(-24, 17.2, -26);
+        scene.add(panStackGoal);
+        addChatMessage("Pan Stack", "Hold the top pan tower for +5 points every second!", "#63b3ed");
+    } else if (mode === 'sinksurf') {
+        titleEl.innerText = "Sink Surf";
+        descEl.innerText = "Stay on the sink wave and avoid the edge!";
+        sinkSurfGoal = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 5.8, 0.35, 28), new THREE.MeshStandardMaterial({ color: 0x90cdf4, emissive: 0x3182ce, emissiveIntensity: 0.4, transparent: true, opacity: 0.88 }));
+        sinkSurfGoal.position.set(10, 15.35, -78);
+        scene.add(sinkSurfGoal);
+        addChatMessage("Sink Surf", "Stay inside the glowing sink basin for +4 points per second!", "#90cdf4");
+    } else if (mode === 'robotBoss') {
+        titleEl.innerText = "Robot Kitchen Boss";
+        descEl.innerText = "Bonk the Mixer Destroyer with E!";
+        robotBossState = robotBossData ? { ...robotBossData } : { health: 200, maxHealth: 200, x: 0, y: 0, z: 5 };
+        robotBossMesh = createRobotBossMesh();
+        robotBossMesh.position.set(0, 0, 5);
+        scene.add(robotBossMesh);
+        addChatMessage("Robot Kitchen Boss", "The Mixer Destroyer has arrived! Work together and bonk it with E!", "#fc8181");
     } else if (mode === 'raid') {
         titleEl.innerText = "Raid Boss: The Wobble King";
         descEl.innerText = "E to bonk the boss. Dodge its attacks and win Devil Horns!";
@@ -4294,6 +4498,63 @@ function applyMinigameStop(winnerText, nextTime, tagWinnerIds = [], combatWinner
     if (winnerText) addChatMessage("Minigame", winnerText, "#68d391");
 }
 
+let robotBossLastBonkAt = {}, robotBossLastMoveAt = 0;
+function bonkRobotBoss(attackerId = myId) {
+    if (!robotBossState || activeMinigame !== 'robotBoss') return;
+    if (!isHost && attackerId === myId) {
+        broadcast({ type: 'robot_boss_bonk' });
+        applyCombatSwing(myId);
+        return;
+    }
+    const attackerPos = attackerId === myId ? playerPos : remotePlayers[attackerId]?.mesh.position;
+    if (!attackerPos) return;
+    const dx = attackerPos.x - robotBossState.x, dz = attackerPos.z - robotBossState.z;
+    if (dx * dx + dz * dz > 36) {
+        addChatMessage('Robot Kitchen Boss', 'Get closer to the Mixer Destroyer!', '#fbd38d');
+        return;
+    }
+    if (Date.now() - (robotBossLastBonkAt[attackerId] || 0) < 700) return;
+    robotBossLastBonkAt[attackerId] = Date.now();
+    robotBossState.health = Math.max(0, robotBossState.health - 12);
+    if (attackerId === myId) addScore(8);
+    else if (remotePlayers[attackerId]) remotePlayers[attackerId].score = (remotePlayers[attackerId].score || 0) + 8;
+    applyCombatSwing(attackerId);
+    playSoundEffect('bonk');
+    document.getElementById('mg-desc').innerText = `Mixer Destroyer health: ${robotBossState.health} / ${robotBossState.maxHealth}`;
+    if (robotBossMesh) {
+        robotBossMesh.rotation.z = 0.12;
+        setTimeout(() => { if (robotBossMesh) robotBossMesh.rotation.z = 0; }, 150);
+    }
+    broadcast({ type: 'robot_boss_state', state: robotBossState });
+    if (robotBossState.health <= 0) {
+        if (attackerId === myId) addScore(100);
+        else if (remotePlayers[attackerId]) remotePlayers[attackerId].score = (remotePlayers[attackerId].score || 0) + 100;
+        if (isHost) hostStopMinigame(false);
+    }
+}
+
+function updateRobotBoss() {
+    if (!robotBossState || !robotBossMesh) return;
+    const now = Date.now();
+    const dx = playerPos.x - robotBossState.x, dz = playerPos.z - robotBossState.z;
+    const distance = Math.hypot(dx, dz);
+    if (now - robotBossLastMoveAt > 80 && distance > 5) {
+        robotBossLastMoveAt = now;
+        robotBossState.x += (dx / distance) * 0.35;
+        robotBossState.z += (dz / distance) * 0.35;
+        robotBossMesh.position.set(robotBossState.x, robotBossState.y, robotBossState.z);
+        robotBossMesh.lookAt(playerPos.x, 4, playerPos.z);
+    }
+    robotBossMesh.userData.mixer.rotation.y += 0.08;
+    robotBossMesh.userData.eye.material.emissiveIntensity = 0.35 + Math.sin(now * 0.01) * 0.25;
+    document.getElementById('mg-desc').innerText = `Mixer Destroyer health: ${robotBossState.health} / ${robotBossState.maxHealth}`;
+    broadcast({ type: 'robot_boss_state', state: robotBossState });
+    if (distance < 4.2 && now % 1200 < 80) {
+        playerVel.y = Math.max(playerVel.y, 12);
+        addChatMessage('Robot Kitchen Boss', 'The Mixer Destroyer knocked you back!', '#fc8181');
+    }
+}
+
 function startMasterMinigameLoop() {
     if (mgInterval) clearInterval(mgInterval);
     scheduleNextAutoMinigame();
@@ -4309,6 +4570,25 @@ function startMasterMinigameLoop() {
             if (activeMinigame === 'koth') {
                 const dx = playerPos.x - (-60), dz = playerPos.z - (-65);
                 if (playerPos.y >= 51.5 && (dx * dx + dz * dz) <= 55) addScore(5);
+            } else if (activeMinigame === 'recipe') {
+                recipeItems.forEach(item => {
+                    if (!item.active) return;
+                    const dx = playerPos.x - item.x, dy = playerPos.y - item.y, dz = playerPos.z - item.z;
+                    if (dx * dx + dy * dy + dz * dz < 9) {
+                        item.active = false;
+                        scene.remove(item.mesh);
+                        addScore(10);
+                        addChatMessage('Recipe Race', 'Ingredient collected! +10 points', '#68d391');
+                        if (recipeItems.every(recipeItem => !recipeItem.active)) addScore(50);
+                    }
+                });
+            } else if (activeMinigame === 'panstack') {
+                if (playerPos.y >= 16.5 && playerPos.x < -17 && playerPos.x > -31 && playerPos.z < -19 && playerPos.z > -33) addScore(5);
+            } else if (activeMinigame === 'sinksurf') {
+                const dx = playerPos.x - 10, dz = playerPos.z + 78;
+                if (playerPos.y >= 14.5 && playerPos.y < 17 && dx * dx + dz * dz < 35) addScore(4);
+            } else if (activeMinigame === 'robotBoss' && isHost) {
+                updateRobotBoss();
             } else if (activeMinigame === 'lava' && lavaAlive) {
                 addScore(2);
             } else if (activeMinigame === 'hide' && hideSeek) {
@@ -4720,7 +5000,7 @@ function setWibbleyGhost(wibbley, ghost) {
     if (isLocalPlayer && firstPersonArms) applyGhostAppearance(firstPersonArms, ghost);
 }
 
-function createWibbleyMesh(colorHex, nameText, hatId = selectedHat, playerName = nameText || '') {
+function createWibbleyMesh(colorHex, nameText, hatId = selectedHat, playerName = nameText || '', bodyStyle = selectedBodyStyle, outfit = selectedOutfit, accessories = [...selectedAccessories]) {
     const group = new THREE.Group();
     const metallic = isRoboWibbley(playerName);
     const mat = new THREE.MeshStandardMaterial({
@@ -4753,6 +5033,86 @@ function createWibbleyMesh(colorHex, nameText, hatId = selectedHat, playerName =
     group.userData.rightArm = rArm;
     group.userData.leftLeg = lLeg;
     group.userData.rightLeg = rLeg;
+    group.userData.bodyStyle = bodyStyle;
+
+    if (bodyStyle === 'wobbler') {
+        body.scale.set(1.12, 1.08, 1.12);
+        head.geometry = new THREE.OctahedronGeometry(0.38, 1);
+        head.position.set(0, 1.75, 0);
+        lArm.position.x = -0.5;
+        rArm.position.x = 0.5;
+        lArm.rotation.z = -0.5;
+        rArm.rotation.z = 0.5;
+        lLeg.scale.set(0.72, 1.15, 0.72);
+        rLeg.scale.set(0.72, 1.15, 0.72);
+    } else if (bodyStyle === 'heavy') {
+        body.scale.set(1.25, 1.12, 1.18);
+        head.geometry = new THREE.DodecahedronGeometry(0.34, 0);
+        lArm.scale.set(1.18, 1.12, 1.18);
+        rArm.scale.set(1.18, 1.12, 1.18);
+    } else if (bodyStyle === 'bot') {
+        mat.color.set(0x718096);
+        mat.metalness = 0.55;
+        mat.roughness = 0.28;
+        body.geometry = new THREE.BoxGeometry(0.68, 1.05, 0.58);
+        head.geometry = new THREE.BoxGeometry(0.58, 0.5, 0.58);
+        head.position.y = 1.65;
+    }
+
+    const outfitSet = new Set([...(Array.isArray(accessories) ? accessories : []), ...(outfit === 'heavy' ? ['ushanka','scarf','mittens'] : [])]);
+    if (outfitSet.has('ushanka') || outfit === 'heavy') {
+        const ushanka = new THREE.Mesh(
+            new THREE.SphereGeometry(0.38, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.48),
+            new THREE.MeshStandardMaterial({ color: 0x74421a, roughness: 0.82, flatShading: true })
+        );
+        ushanka.position.set(0, 1.9, 0);
+        ushanka.scale.set(1.05, 0.65, 1.05);
+        group.add(ushanka);
+    }
+    if (outfitSet.has('scarf') || outfit === 'heavy') {
+        const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.08, 5, 12), new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.72 }));
+        scarf.position.set(0, 1.28, 0);
+        scarf.rotation.x = Math.PI / 2;
+        group.add(scarf);
+    }
+    if (outfit === 'chef') {
+        const apron = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.82, 0.12), new THREE.MeshStandardMaterial({ color: 0xf7fafc, roughness: 0.68 }));
+        apron.position.set(0, 0.78, -0.39);
+        group.add(apron);
+        const toque = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 7), new THREE.MeshStandardMaterial({ color: 0xf7fafc, roughness: 0.75 }));
+        toque.position.set(0, 1.98, 0);
+        toque.scale.set(1, 0.55, 1);
+        group.add(toque);
+    }
+    if (outfit === 'guard') {
+        const vest = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.74, 0.52), new THREE.MeshStandardMaterial({ color: 0x2f4f2f, roughness: 0.78 }));
+        vest.position.set(0, 0.92, 0);
+        group.add(vest);
+        const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.42, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.MeshStandardMaterial({ color: 0x718096, metalness: 0.45, roughness: 0.42 }));
+        helmet.position.set(0, 1.86, 0);
+        group.add(helmet);
+    }
+    if (outfitSet.has('mittens') || outfit === 'heavy') {
+        [-1, 1].forEach(side => {
+            const mitten = new THREE.Mesh(new THREE.SphereGeometry(0.16, 7, 6), new THREE.MeshStandardMaterial({ color: 0x9b5a28, roughness: 0.9 }));
+            mitten.scale.set(1.15, 1.25, 1);
+            mitten.position.set(side * 0.52, 0.92, 0);
+            group.add(mitten);
+        });
+    }
+    if (outfitSet.has('sandwich')) {
+        const sandwich = new THREE.Group();
+        for (let i = 0; i < 3; i++) {
+            const layer = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 0.34), new THREE.MeshStandardMaterial({
+                color: i === 1 ? 0x68a738 : i === 2 ? 0xe53935 : 0xf6d365, roughness: 0.75
+            }));
+            layer.position.y = i * 0.09;
+            sandwich.add(layer);
+        }
+        sandwich.position.set(0.55, 1.05, -0.12);
+        sandwich.rotation.z = -0.18;
+        group.add(sandwich);
+    }
 
     if (nameText) setWibbleyNameLabel(group, nameText);
     return { group, body, lArm, rArm, lLeg, rLeg, mat, lEye, rEye };
@@ -4812,6 +5172,11 @@ function updatePreviewLabel() {
 document.getElementById('username').addEventListener('input', updatePreviewLabel);
 
 function initCharacterPreview() {
+    const bodySelect = document.getElementById('body-style');
+    const outfitSelect = document.getElementById('outfit-style');
+    if (bodySelect) bodySelect.value = selectedBodyStyle;
+    if (outfitSelect) outfitSelect.value = selectedOutfit;
+    updateAccessoryButtons();
     const container = document.getElementById('preview-container');
     const w = container.clientWidth || 320;
     const h = container.clientHeight || 220;
@@ -4917,7 +5282,7 @@ let trampolineMomentum = new THREE.Vector3();
 let yaw = 0, pitch = 0.2, charYaw = 0, onGround = false, keys = {}, walkTime = 0;
 let firstPerson = false, firstPersonArms = null, firstPersonSpatula = null;
 const BOT_COLOR_OPTIONS = ['#e53e3e', '#ed8936', '#ecc94b', '#38a169', '#3182ce', '#5a67d8', '#9f7aea'];
-const BOT_NAV_CELL_SIZE = 2, BOT_NAV_GRID_SIZE = 85;
+const BOT_NAV_CELL_SIZE = 2, BOT_NAV_GRID_SIZE = 121;
 const BOT_JUMP_SPEED = 20, BOT_GRAVITY = 32, BOT_MAX_JUMP_RISE = 5.5;
 function getBotJumpSpeed(bot = null) {
     const personalityMultiplier = bot?.personality === 'Parkour Pro' ? 1.25 : 1;
@@ -4927,21 +5292,21 @@ function getBotGravity() { return BOT_GRAVITY * (activeRoundModifier?.id === 'lo
 function getBotMaxJumpRise(bot = null) { return BOT_MAX_JUMP_RISE * (getBotJumpSpeed(bot) / BOT_JUMP_SPEED) ** 2 * (BOT_GRAVITY / getBotGravity()); }
 let botNavLayerCache = new Map();
 
-function spawnRemotePlayer(id, name, color, score = 0, hatId = 'none', isBot = false, position = { x: 0, y: 0, z: 15 }) {
+function spawnRemotePlayer(id, name, color, score = 0, hatId = 'none', isBot = false, position = { x: 0, y: 0, z: 15 }, bodyStyle = 'classic', outfit = 'none', accessories = []) {
     if (remotePlayers[id]) return;
     const safeHatId = HATS[hatId]?.botOnly && !isBot ? 'none' : hatId;
-    const w = createWibbleyMesh(color, name, safeHatId, name);
+    const w = createWibbleyMesh(color, name, safeHatId, name, bodyStyle, outfit, accessories);
     w.group.position.set(position.x, position.y, position.z);
     scene.add(w.group);
     remotePlayers[id] = {
         name, color, score, hat: safeHatId, mesh: w.group, lArm: w.lArm, rArm: w.rArm, lLeg: w.lLeg, rLeg: w.rLeg, mat: w.mat,
-        isRainbow: isRainbowSecret(name), isEthan: isEthanGlow(name), isBot, goldSkin: false, targetPos: new THREE.Vector3(position.x, position.y, position.z), targetRot: 0, isMoving: false, phase: 0
+        isRainbow: isRainbowSecret(name), isEthan: isEthanGlow(name), isBot, goldSkin: false, bodyStyle, outfit, accessories: [...accessories], targetPos: new THREE.Vector3(position.x, position.y, position.z), targetRot: 0, isMoving: false, phase: 0
     };
 }
 
 function isBotPositionClear(x, z, y = 0) {
     const radius = 0.45, height = 1.8;
-    if (x < -84 || x > 84 || z < -84 || z > 84) return false;
+    if (x < -120 || x > 120 || z < -120 || z > 120) return false;
     return !colliders.some(box =>
         x + radius > box.minX && x - radius < box.maxX &&
         z + radius > box.minZ && z - radius < box.maxZ &&
@@ -5051,7 +5416,7 @@ function getNearestHumanTargetId(botId) {
 function getBotNavLayers(i, j) {
     const key = i * BOT_NAV_GRID_SIZE + j;
     if (botNavLayerCache.has(key)) return botNavLayerCache.get(key);
-    const x = -84 + i * BOT_NAV_CELL_SIZE, z = -84 + j * BOT_NAV_CELL_SIZE;
+    const x = -120 + i * BOT_NAV_CELL_SIZE, z = -120 + j * BOT_NAV_CELL_SIZE;
     const layers = isBotPositionClear(x, z, 0) ? [{ i, j, x, z, y: 0 }] : [];
     colliders.forEach(box => {
         const width = box.maxX - box.minX, depth = box.maxZ - box.minZ;
@@ -5093,7 +5458,7 @@ function isBotJumpArcClear(start, target, bot = null, jumpVelocity = null) {
 
 function findBotPath(start, target, bot = null) {
     const cellSize = BOT_NAV_CELL_SIZE, cellCount = BOT_NAV_GRID_SIZE;
-    const cellAt = (value) => Math.max(0, Math.min(cellCount - 1, Math.round((value + 84) / cellSize)));
+    const cellAt = (value) => Math.max(0, Math.min(cellCount - 1, Math.round((value + 120) / cellSize)));
     const startI = cellAt(start.x), startJ = cellAt(start.z);
     const goalI = cellAt(target.x), goalJ = cellAt(target.z);
     const nearestLayer = (x, z, y, upwardOnly = false) => {
@@ -5345,8 +5710,8 @@ function getBotMinigameTarget(id) {
         if (!itPosition) return null;
         const dx = position.x - itPosition.x, dz = position.z - itPosition.z;
         const distance = Math.hypot(dx, dz) || 1;
-        return { x: Math.max(-82, Math.min(82, position.x + dx / distance * 18)),
-            y: position.y, z: Math.max(-82, Math.min(82, position.z + dz / distance * 18)) };
+        return { x: Math.max(-120, Math.min(120, position.x + dx / distance * 18)),
+            y: position.y, z: Math.max(-120, Math.min(120, position.z + dz / distance * 18)) };
     }
     if (activeMinigame === 'hide' && hideSeek) {
         if (hideSeek.foundIds.includes(id)) return null;
@@ -5362,8 +5727,8 @@ function getBotMinigameTarget(id) {
         if (!seeker) return null;
         const dx = position.x - seeker.x, dz = position.z - seeker.z;
         const distance = Math.hypot(dx, dz) || 1;
-        return { x: Math.max(-82, Math.min(82, position.x + dx / distance * 18)),
-            y: position.y, z: Math.max(-82, Math.min(82, position.z + dz / distance * 18)) };
+        return { x: Math.max(-120, Math.min(120, position.x + dx / distance * 18)),
+            y: position.y, z: Math.max(-120, Math.min(120, position.z + dz / distance * 18)) };
     }
     return null;
 }
@@ -5985,13 +6350,13 @@ function buildGiantKitchen() {
             ctx.fillRect(x * size, y * size, size, size);
         }
     }
-    const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(18, 18);
-    addFloorTile(180, 180, 0, 0, tex);
+    const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(24, 24);
+    addFloorTile(240, 240, 0, 0, tex);
 
-    addBox(180, 90, 2, 0, 45, -90, 0xfefcf5); addBox(180, 90, 2, 0, 45, 90, 0xfefcf5);
-    addBox(2, 90, 180, -90, 45, 0, 0xfefcf5); addBox(2, 90, 180, 90, 45, 0, 0xfefcf5);
+    addBox(240, 90, 2, 0, 45, -120, 0xfefcf5); addBox(240, 90, 2, 0, 45, 120, 0xfefcf5);
+    addBox(2, 90, 240, -120, 45, 0, 0xfefcf5); addBox(2, 90, 240, 120, 45, 0, 0xfefcf5);
     const ceiling = new THREE.Mesh(
-        new THREE.BoxGeometry(180, 1.2, 180),
+        new THREE.BoxGeometry(240, 1.2, 240),
         new THREE.MeshStandardMaterial({ color: 0xf7fafc, roughness: 0.9, side: THREE.DoubleSide })
     );
     ceiling.position.set(0, 90, 0);
@@ -6161,6 +6526,21 @@ function buildGiantKitchen() {
     addTrampoline(-68, 10, 0x38a169, -1, 0);
     addTrampoline(-55, 35, 0x718096, 0, 0, 0, 45);
     addTrampoline(0, -58, 0x63b3ed, 0.53, -0.85, 0, 48);
+
+    // Expanded pantry and dining wings.
+    addBox(38, 24, 2, 100, 12, 82, 0x8b5a2b);
+    addBox(2, 24, 38, 82, 12, 100, 0x8b5a2b);
+    for (let i = 0; i < 5; i++) {
+        addBox(6, 15 - i * 1.2, 8, 92 + i * 7, 7.5 - i * 0.6, 104, [0xe53e3e,0xd69e2e,0x48bb78,0x3182ce,0x805ad5][i]);
+        addCyl(2.2, 2.2, 1.1, 98 + i * 5, 16 - i * 1.2, 104, [0xfbd38d,0x68d391,0x90cdf4,0xf687b3,0xfefcbf][i], false, 8);
+    }
+    addBox(42, 2, 28, -100, 16, 100, 0x8b5a2b);
+    for (const x of [-118,-82]) {
+        for (const z of [88,112]) addBox(2.5, 16, 2.5, x, 8, z, 0x6b4226);
+    }
+    addBox(14, 3, 14, -100, 19, 100, 0xf7fafc);
+    addCyl(5.5, 5.5, 2.2, -100, 21.2, 100, 0xe53e3e, false, 12);
+    addBox(12, 1.2, 12, -100, 23.5, 100, 0xd69e2e);
     buildSecretHatPickups();
 }
 function createFirstPersonArms() {
@@ -6209,7 +6589,7 @@ function setFirstPersonSpatula(enabled) {
 function init3DWorld() {
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x87ceeb);
-    scene.fog = new THREE.Fog(0xdbeafe, 45, 190);
+    scene.fog = new THREE.Fog(0xdbeafe, 55, 250);
     camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 300);
     scene.add(camera);
     createFirstPersonArms();
@@ -6251,6 +6631,8 @@ function init3DWorld() {
                 } else if (activeMinigame === 'guardian') {
                     if ((goldBossState?.playerHealth[myId] ?? COMBAT_MAX_HEALTH) > 0) applyCombatSwing(myId);
                     requestGoldBossAttack();
+                } else if (activeMinigame === 'robotBoss') {
+                    bonkRobotBoss();
                 }
             }
             if (e.code === 'KeyF' && !e.repeat) {
