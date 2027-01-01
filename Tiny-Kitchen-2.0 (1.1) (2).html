@@ -359,6 +359,8 @@
                 <option value="panstack">Pan Stack</option>
                 <option value="sinksurf">Sink Surf</option>
                 <option value="robotBoss">Robot Kitchen Boss</option>
+                <option value="pantryDash">Pantry Dash</option>
+                <option value="counterCircuit">Counter Circuit</option>
                 <option value="guardian">Gilded Guardian (Wobble Nebula required)</option>
             </select>
             <button onclick="forceSelectedMinigame()">Force Minigame</button>
@@ -425,6 +427,8 @@ const HATS = {
     stormCloud: { name: "Pocket Storm", price: 1800, color: 0x607d8b },
     auroraCrown: { name: "Aurora Crown", price: 3200, color: 0x7e57c2 },
     wobbleNebula: { name: "Wobble Nebula", price: 5000, color: 0x9c5cff, unusual: true },
+    bobaBubbles: { name: "Boba Bubble Crown", price: 900, color: 0x63b3ed },
+    pancakeStack: { name: "Pancake Stack", price: 1200, color: 0xd69e2e },
     berry: { name: "Berry Beret", price: 0, color: 0xe53e3e, secret: true },
     sprout: { name: "Mint Sprout", price: 0, color: 0x38a169, secret: true },
     star: { name: "Starlight Crown", price: 0, color: 0xf6e05e, secret: true },
@@ -465,7 +469,7 @@ const BOT_PERSONALITIES = ['Explorer', 'Daredevil', 'Snack Seeker', 'Strategist'
 // --- MINIGAMES & 2-MINUTE AUTO-ROTATION ---
 const MIN_MINIGAME_DELAY_SEC = 60;
 const MAX_MINIGAME_DELAY_SEC = 60;
-const MINIGAME_MODES = ['crumbs', 'koth', 'lava', 'hide', 'tag', 'combat', 'foodfight', 'orderUp', 'raid', 'recipe', 'panstack', 'sinksurf', 'robotBoss'];
+const MINIGAME_MODES = ['crumbs', 'koth', 'lava', 'hide', 'tag', 'combat', 'foodfight', 'orderUp', 'raid', 'recipe', 'panstack', 'sinksurf', 'robotBoss', 'pantryDash', 'counterCircuit'];
 let activeMinigame = null, mgEndTime = 0, nextAutoMgTime = 0, mgInterval = null, minigamesPlayedThisMatch = 0;
 let mainMenuOpen = false;
 let activeRoundModifier = null;
@@ -476,6 +480,7 @@ const ROUND_MODIFIERS = [
     { id: 'lowGravity', name: 'Low Gravity', description: 'Float higher and fall slower!' }
 ];
 let crumbs = [], kothRingMesh = null, lavaMesh = null, lavaHeight = -2, lavaAlive = true, lavaStartAt = 0, lavaWarningSecond = null, lavaGeyser = null, lavaGeyserMesh = null, lavaSyncAt = 0, lavaNextGeyserAt = 0;
+let pantryDashItems = [], counterCircuitMarkers = [], counterCircuitProgress = 0, crumbStreak = 0, crumbStreakAt = 0;
 let orderUpState = null, orderUpItemMesh = null, orderUpStationMesh = null, orderUpLastActionAt = 0;
 let foodFightEffects = [];
 let kitchenHazard = null, kitchenHazardMesh = null, kitchenHazardNextAt = 0, kitchenHazardLastSyncAt = 0;
@@ -1317,6 +1322,13 @@ function setupConnection(conn) {
         } else if (data.type === 'crumb_taken') {
             const c = crumbs.find(item => item.id === data.id);
             if (c && c.active) { c.active = false; c.mesh.visible = false; playSoundEffect('collect'); }
+        } else if (data.type === 'pantry_dash_taken') {
+            const item = pantryDashItems.find(pickup => pickup.id === data.id);
+            if (item?.active) {
+                item.active = false;
+                scene.remove(item.mesh);
+                playSoundEffect('collect');
+            }
         } else if (data.type === 'lava_sync') {
             lavaHeight = data.height;
             if (Number.isFinite(data.startAt)) lavaStartAt = data.startAt;
@@ -1694,6 +1706,21 @@ function drawHatPreview(preview, angle) {
         [[55, 37], [70, 28], [84, 39]].forEach(([x, y]) => {
             ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
         });
+    } else if (preview.id === 'bobaBubbles') {
+        brim(60, 30, 7);
+        ctx.fillStyle = '#63b3ed';
+        polygon([[53, 38], [87, 38], [82, 60], [58, 60]]);
+        ctx.fillStyle = '#f56565';
+        ctx.fillRect(76, 15, 5, 28);
+        ctx.fillStyle = '#2d3748';
+        [62, 70, 78].forEach(x => { ctx.beginPath(); ctx.arc(x, 54, 3, 0, Math.PI * 2); ctx.fill(); });
+    } else if (preview.id === 'pancakeStack') {
+        ctx.fillStyle = '#d69e2e';
+        polygon([[44, 58], [50, 49], [90, 49], [96, 58], [90, 66], [50, 66]]);
+        polygon([[47, 48], [53, 39], [87, 39], [93, 48], [87, 56], [53, 56]]);
+        polygon([[51, 38], [57, 29], [83, 29], [89, 38], [83, 46], [57, 46]]);
+        ctx.fillStyle = '#f6e05e';
+        ctx.fillRect(65, 24, 13, 7);
     } else if (preview.id === 'wobbleNebula') {
         ctx.strokeStyle = '#58f7ff';
         ctx.lineWidth = 3;
@@ -2359,6 +2386,9 @@ function getLavaGeyserTotalDuration(geyser) {
 
 function clearMinigameObjects() {
     crumbs.forEach(c => scene.remove(c.mesh)); crumbs = [];
+    pantryDashItems.forEach(item => scene.remove(item.mesh)); pantryDashItems = [];
+    counterCircuitMarkers.forEach(marker => scene.remove(marker.mesh)); counterCircuitMarkers = [];
+    counterCircuitProgress = 0;
     recipeItems.forEach(item => scene.remove(item.mesh)); recipeItems = [];
     if (panStackGoal) { scene.remove(panStackGoal); panStackGoal = null; }
     if (sinkSurfGoal) { scene.remove(sinkSurfGoal); sinkSurfGoal = null; }
@@ -4284,6 +4314,8 @@ function createRobotBossMesh() {
 
 function applyMinigameStart(mode, endTime, crumbData, hideSeekData = null, initialTagItId = null, combatData = null, raidData = null, initialLavaStartAt = 0, initialRoundModifier = null, orderUpData = null, robotBossData = null) {
     clearMinigameObjects();
+    crumbStreak = 0;
+    crumbStreakAt = 0;
     setRaidTelegraph(null);
     if (playerGroup) setWibbleyGhost(playerGroup, false);
     Object.values(remotePlayers).forEach(rp => setWibbleyGhost(rp.mesh, false));
@@ -4346,7 +4378,7 @@ function applyMinigameStart(mode, endTime, crumbData, hideSeekData = null, initi
 
     if (mode === 'crumbs') {
         titleEl.innerText = "Crumb Rush";
-        descEl.innerText = "Collect golden cheese crumbs (+10 pts)!";
+        descEl.innerText = "Collect golden cheese crumbs (+10 pts). Chain pickups for combo bonuses!";
         addChatMessage("Minigame", "CRUMB RUSH started!", "#ffca28");
         const geo = new THREE.OctahedronGeometry(0.95, 0);
         const mat = new THREE.MeshStandardMaterial({ color: 0xffca28, emissive: 0xb7791f, emissiveIntensity: 0.4, flatShading: true });
@@ -4436,6 +4468,41 @@ function applyMinigameStart(mode, endTime, crumbData, hideSeekData = null, initi
         robotBossMesh.position.set(0, 0, 5);
         scene.add(robotBossMesh);
         addChatMessage("Robot Kitchen Boss", "The Mixer Destroyer has arrived! Work together and bonk it with E!", "#fc8181");
+    } else if (mode === 'pantryDash') {
+        titleEl.innerText = "Pantry Dash";
+        descEl.innerText = "Race between glowing snack stashes for 15 points each!";
+        const spots = [
+            { x: 96, z: 68 }, { x: 112, z: 24 }, { x: 96, z: -45 },
+            { x: -103, z: 82 }, { x: -108, z: -52 }, { x: 72, z: 102 }
+        ];
+        spots.forEach((spot, index) => {
+            const mesh = new THREE.Mesh(
+                new THREE.OctahedronGeometry(1.05, 0),
+                new THREE.MeshStandardMaterial({ color: [0xf6e05e,0xf687b3,0x68d391,0x63b3ed,0xfbd38d,0xc084fc][index], emissive: 0xb7791f, emissiveIntensity: 0.4, flatShading: true })
+            );
+            mesh.position.set(spot.x, 1.5, spot.z);
+            scene.add(mesh);
+            pantryDashItems.push({ ...spot, id: index, mesh, active: true, phase: index * 0.9 });
+        });
+        addChatMessage("Pantry Dash", "Find the six glowing snack stashes before time runs out!", "#f6e05e");
+    } else if (mode === 'counterCircuit') {
+        titleEl.innerText = "Counter Circuit";
+        descEl.innerText = "Follow the glowing rings in order. Finish the loop for a bonus!";
+        const route = [
+            { x: 0, y: 1, z: 28 }, { x: -24, y: 17, z: -26 },
+            { x: 10, y: 20, z: -78 }, { x: -60, y: 53, z: -65 },
+            { x: 86, y: 1, z: 55 }
+        ];
+        counterCircuitMarkers = route.map((point, index) => {
+            const material = new THREE.MeshBasicMaterial({ color: index === 0 ? 0xf6e05e : 0x4a5568, transparent: true, opacity: index === 0 ? 0.9 : 0.35, side: THREE.DoubleSide });
+            const mesh = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.16, 6, 18), material);
+            mesh.rotation.x = -Math.PI / 2;
+            mesh.position.set(point.x, point.y + 0.2, point.z);
+            scene.add(mesh);
+            return { ...point, mesh };
+        });
+        counterCircuitProgress = 0;
+        addChatMessage("Counter Circuit", "Touch each glowing checkpoint in order to score, then complete the lap!", "#63b3ed");
     } else if (mode === 'raid') {
         titleEl.innerText = "Raid Boss: The Wobble King";
         descEl.innerText = "E to bonk the boss. Dodge its attacks and win Devil Horns!";
@@ -4587,6 +4654,38 @@ function startMasterMinigameLoop() {
             } else if (activeMinigame === 'sinksurf') {
                 const dx = playerPos.x - 10, dz = playerPos.z + 78;
                 if (playerPos.y >= 14.5 && playerPos.y < 17 && dx * dx + dz * dz < 35) addScore(4);
+            } else if (activeMinigame === 'pantryDash') {
+                pantryDashItems.forEach(item => {
+                    if (!item.active) return;
+                    const dx = playerPos.x - item.x, dz = playerPos.z - item.z;
+                    if (dx * dx + dz * dz < 9 && playerPos.y < 3) {
+                        item.active = false;
+                        scene.remove(item.mesh);
+                        addScore(15);
+                        playSoundEffect('collect');
+                        broadcast({ type: 'pantry_dash_taken', id: item.id });
+                    }
+                });
+            } else if (activeMinigame === 'counterCircuit' && counterCircuitProgress < counterCircuitMarkers.length) {
+                const checkpoint = counterCircuitMarkers[counterCircuitProgress];
+                const dx = playerPos.x - checkpoint.x, dy = playerPos.y - checkpoint.y, dz = playerPos.z - checkpoint.z;
+                if (dx * dx + dz * dz < 25 && Math.abs(dy) < 4) {
+                    checkpoint.mesh.material.color.setHex(0x4a5568);
+                    checkpoint.mesh.material.opacity = 0.28;
+                    counterCircuitProgress++;
+                    if (counterCircuitProgress === counterCircuitMarkers.length) {
+                        addScore(20);
+                        addScore(50);
+                        document.getElementById('mg-desc').innerText = "Circuit complete! Lap bonus earned!";
+                        addChatMessage("Counter Circuit", "Lap complete! +70 points!", "#68d391");
+                    } else {
+                        counterCircuitMarkers[counterCircuitProgress].mesh.material.color.setHex(0xf6e05e);
+                        counterCircuitMarkers[counterCircuitProgress].mesh.material.opacity = 0.9;
+                        addScore(20);
+                        document.getElementById('mg-desc').innerText = `Checkpoint ${counterCircuitProgress + 1} of ${counterCircuitMarkers.length} — keep moving!`;
+                    }
+                    playSoundEffect('collect');
+                }
             } else if (activeMinigame === 'robotBoss' && isHost) {
                 updateRobotBoss();
             } else if (activeMinigame === 'lava' && lavaAlive) {
@@ -4897,6 +4996,23 @@ function createLowPolyHat(id) {
         group.userData.nebulaOrbit = orbit;
         group.userData.nebulaMaterials = [nebulaCoreMaterial, ...orbitMaterials];
         group.userData.nebulaMotes = motes.children;
+    } else if (id === 'bobaBubbles') {
+        add(new THREE.CylinderGeometry(0.39, 0.39, 0.08, 8), 0, 1.98, 0, 0xfbd38d);
+        add(new THREE.CylinderGeometry(0.3, 0.38, 0.44, 8), 0, 2.22, 0, 0x63b3ed);
+        add(new THREE.TorusGeometry(0.3, 0.04, 5, 12), 0, 2.46, 0, 0xfbd38d);
+        const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.55, 5), new THREE.MeshStandardMaterial({ color: 0xf56565, flatShading: true }));
+        straw.position.set(0.12, 2.57, 0);
+        straw.rotation.z = -0.22;
+        group.add(straw);
+        [[-0.15, 2.08, -0.19], [0, 2.12, -0.25], [0.15, 2.08, -0.19]].forEach(([x, y, z]) =>
+            add(new THREE.SphereGeometry(0.065, 6, 5), x, y, z, 0x2d3748)
+        );
+    } else if (id === 'pancakeStack') {
+        add(new THREE.CylinderGeometry(0.39, 0.39, 0.07, 8), 0, 1.98, 0, 0x8b5a2b);
+        add(new THREE.CylinderGeometry(0.31, 0.33, 0.15, 8), 0, 2.08, 0, 0xd69e2e);
+        add(new THREE.CylinderGeometry(0.28, 0.31, 0.14, 8), 0.02, 2.22, 0, 0xe9b44c);
+        add(new THREE.CylinderGeometry(0.25, 0.28, 0.13, 8), -0.01, 2.35, 0, 0xd69e2e);
+        add(new THREE.BoxGeometry(0.16, 0.07, 0.16), 0, 2.47, 0, 0xf6e05e);
     } else if (id === 'antenna') {
         add(new THREE.CylinderGeometry(0.4, 0.4, 0.08, 8), 0, 1.98, 0);
         add(new THREE.CylinderGeometry(0.035, 0.055, 0.62, 5), 0, 2.3, 0, 0xcbd5e0);
@@ -6771,13 +6887,33 @@ function animate() {
         if (dx * dx + dy * dy + dz * dz < 5.76) collectSecretHat(pickup.id);
     }
 
+    if (activeMinigame === 'pantryDash') {
+        pantryDashItems.forEach(item => {
+            if (!item.active) return;
+            item.mesh.rotation.y += dt * 1.8;
+            item.mesh.position.y = 1.5 + Math.sin(now * 0.003 + item.phase) * 0.2;
+        });
+    } else if (activeMinigame === 'counterCircuit') {
+        counterCircuitMarkers.forEach(marker => {
+            marker.mesh.rotation.z += dt * 0.8;
+            marker.mesh.scale.setScalar(1 + Math.sin(now * 0.004) * 0.08);
+        });
+    }
+
     if (activeMinigame === 'crumbs') {
         crumbs.forEach(c => {
             if (!c.active) return;
             c.mesh.rotation.y += dt * 2.5; c.mesh.position.y = c.y + Math.sin(now * 0.004 + c.id) * 0.25;
             const dx = playerPos.x - c.x, dy = (playerPos.y + 0.9) - c.y, dz = playerPos.z - c.z;
             if ((dx * dx + dy * dy + dz * dz) < 2.6) {
-                c.active = false; c.mesh.visible = false; addScore(10); playSoundEffect('collect'); broadcast({ type: 'crumb_taken', id: c.id });
+                c.active = false; c.mesh.visible = false;
+                const collectedAt = Date.now();
+                crumbStreak = collectedAt - crumbStreakAt <= 7000 ? crumbStreak + 1 : 1;
+                crumbStreakAt = collectedAt;
+                const comboBonus = Math.floor(crumbStreak / 3) * 5;
+                addScore(10 + comboBonus);
+                if (crumbStreak % 3 === 0) addChatMessage("Crumb Combo", `${crumbStreak} crumbs in a row! +${comboBonus} bonus points!`, "#f6e05e");
+                playSoundEffect('collect'); broadcast({ type: 'crumb_taken', id: c.id });
             }
         });
     } else if (activeMinigame === 'koth' && kothRingMesh) {
