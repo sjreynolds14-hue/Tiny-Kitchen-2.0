@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tiny Kitchen</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23ffca28'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%23e53935'/%3E%3C/svg%3E">
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
         body { overflow: hidden; background: #1a202c; user-select: none; }
@@ -86,13 +85,6 @@
         .public-room-option strong { color: #68d391; white-space: nowrap; }
         .btn-shop { background: #d69e2e; color: #1a202c; margin-top: 12px; }
         .btn-music { background: #4a5568; color: white; margin-top: 8px; }
-        .download-html-btn {
-            position: fixed; right: 14px; bottom: 14px; z-index: 300;
-            width: auto; padding: 10px 14px;
-            background: #805ad5; color: white;
-            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-        }
-        .download-html-btn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 
         #hat-shop {
             display: none; position: fixed; inset: 0; z-index: 200; padding: 20px;
@@ -220,9 +212,7 @@
         }
     </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"></script>
 </head>
 <body>
 
@@ -366,36 +356,7 @@
 
 <div id="audio-container"></div>
 
-<button class="download-html-btn" type="button" onclick="downloadTinyKitchenHtml()">Download New HTML</button>
-
 <script>
-function downloadTinyKitchenHtml() {
-    const html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'Tiny-Kitchen-2.0-fixed.html';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-if (typeof THREE === 'undefined' || typeof Peer === 'undefined') {
-    const missing = [
-        typeof THREE === 'undefined' ? '3D graphics' : null,
-        typeof Peer === 'undefined' ? 'multiplayer networking' : null
-    ].filter(Boolean).join(' and ');
-    document.querySelectorAll('.btn-host, .btn-join, .btn-find-rooms').forEach(button => {
-        button.disabled = true;
-    });
-    setStatus = function (message) {
-        const status = document.getElementById('status');
-        if (status) status.textContent = message;
-    };
-    setStatus(`Unable to load ${missing}. Check your internet connection, then reload the page.`);
-} else {
 // --- STATE ---
 let peer, myId, hostPeerId = null, myName = "Wibbley", myColor = '#e53935', selectedColorLabel = 'Red', isHost = false, inGame = false;
 let pendingRoomProbes = {};
@@ -427,28 +388,18 @@ const HATS = {
     flamingHead: { name: "Flaming Head", price: 0, color: 0xff5a1f, secret: true, unlockHint: "Hidden inside the microwave!" },
     antenna: { name: "Bot Antenna", price: 0, color: 0xf6e05e, botOnly: true }
 };
-const safeStorage = {
-    get(key, fallback = null) {
-        try { return localStorage.getItem(key) ?? fallback; }
-        catch (error) { return fallback; }
-    },
-    set(key, value) {
-        try { localStorage.setItem(key, String(value)); }
-        catch (error) { /* Storage can be unavailable in private or restricted browser contexts. */ }
-    }
-};
-let wallet = Math.max(0, Number(safeStorage.get('wobble-kitchen-points', 0)) || 0);
+let wallet = Math.max(0, Number(localStorage.getItem('wobble-kitchen-points')) || 0);
 let ownedHats;
 try {
-    const savedHats = JSON.parse(safeStorage.get('wobble-kitchen-owned-hats', '["none"]'));
+    const savedHats = JSON.parse(localStorage.getItem('wobble-kitchen-owned-hats') || '["none"]');
     ownedHats = new Set(['none', ...(Array.isArray(savedHats) ? savedHats.filter(id => HATS[id] && !HATS[id].botOnly) : [])]);
 } catch (error) {
     ownedHats = new Set(['none']);
 }
-let selectedHat = ownedHats.has(safeStorage.get('wobble-kitchen-equipped-hat')) ? safeStorage.get('wobble-kitchen-equipped-hat') : 'none';
+let selectedHat = ownedHats.has(localStorage.getItem('wobble-kitchen-equipped-hat')) ? localStorage.getItem('wobble-kitchen-equipped-hat') : 'none';
 let botPlayers = {};
-let goldSkinUnlocked = safeStorage.get('wobble-kitchen-gold-skin') === 'true';
-let goldSkinEnabled = goldSkinUnlocked && safeStorage.get('wobble-kitchen-gold-skin-enabled') === 'true';
+let goldSkinUnlocked = localStorage.getItem('wobble-kitchen-gold-skin') === 'true';
+let goldSkinEnabled = goldSkinUnlocked && localStorage.getItem('wobble-kitchen-gold-skin-enabled') === 'true';
 updateGoldColorOption();
 let goldBossDefeated = goldSkinUnlocked, goldBossState = null, goldBossMesh = null, goldBossShockwave = null;
 let goldBossAttackCooldowns = {}, guardianHatOwners = new Set(), goldBossLastImpactKey = null, goldBossLastImpactSoundKey = null, goldBossLastSyncAt = 0;
@@ -499,7 +450,7 @@ const RAID_BOSS_MAX_HEALTH = 250, RAID_PLAYER_MAX_HEALTH = 3, RAID_PLAYER_DAMAGE
 const RAID_BOSS_COLLISION_RADIUS = 1.35, RAID_BOSS_COLLISION_HEIGHT = 5.4;
 let raidState = null, raidBossMesh = null, raidTelegraphMesh = null, raidProjectileMesh = null, raidDisplayedAttackKey = null, raidAttackCooldowns = {}, raidLastSyncAt = 0;
 let musicContext = null, musicMaster = null, musicNoiseBuffer = null, musicScheduler = null;
-let musicEnabled = true, soundEffectsEnabled = safeStorage.get('wobble-kitchen-sfx') !== 'false';
+let musicEnabled = true, soundEffectsEnabled = localStorage.getItem('wobble-kitchen-sfx') !== 'false';
 let musicMode = 'lobby', musicStep = 0, musicNextStepAt = 0;
 let lastSpatulaSoundAt = {};
 updateSoundEffectsButton();
@@ -547,7 +498,7 @@ function updateSoundEffectsButton() {
 
 function toggleSoundEffects() {
     soundEffectsEnabled = !soundEffectsEnabled;
-    safeStorage.set('wobble-kitchen-sfx', String(soundEffectsEnabled));
+    localStorage.setItem('wobble-kitchen-sfx', String(soundEffectsEnabled));
     updateSoundEffectsButton();
 }
 
@@ -1362,7 +1313,7 @@ function addScore(pts) {
     const awardedPoints = Math.round(pts * getRoundScoreMultiplier());
     myScore += awardedPoints;
     wallet += awardedPoints;
-    safeStorage.set('wobble-kitchen-points', wallet);
+    localStorage.setItem('wobble-kitchen-points', wallet);
     updateWalletDisplay();
     updateLeaderboard();
     broadcast({ type: 'score', score: myScore });
@@ -1639,7 +1590,7 @@ function closeHatShop() { document.getElementById('hat-shop').style.display = 'n
 function unlockDevilHorns() {
     if (ownedHats.has('devilHorns')) return;
     ownedHats.add('devilHorns');
-    safeStorage.set('wobble-kitchen-owned-hats', JSON.stringify([...ownedHats]));
+    localStorage.setItem('wobble-kitchen-owned-hats', JSON.stringify([...ownedHats]));
     if (document.getElementById('hat-shop').style.display === 'flex') renderHatShop();
     addChatMessage("System", "Devil Horns unlocked! Equip them in the Hat Shop.", "#fc8181");
 }
@@ -1655,11 +1606,11 @@ function purchaseOrEquipHat(id) {
         }
         wallet -= hat.price;
         ownedHats.add(id);
-        safeStorage.set('wobble-kitchen-points', wallet);
-        safeStorage.set('wobble-kitchen-owned-hats', JSON.stringify([...ownedHats]));
+        localStorage.setItem('wobble-kitchen-points', wallet);
+        localStorage.setItem('wobble-kitchen-owned-hats', JSON.stringify([...ownedHats]));
     }
     selectedHat = id;
-    safeStorage.set('wobble-kitchen-equipped-hat', id);
+    localStorage.setItem('wobble-kitchen-equipped-hat', id);
     if (previewWibbley) setWibbleyHat(previewWibbley.group, id);
     if (playerGroup) {
         setWibbleyHat(playerGroup, id);
@@ -3334,7 +3285,7 @@ function applyGoldSkinToPlayer(id) {
 function applyGoldSkinUnlock() {
     goldSkinUnlocked = true;
     goldBossDefeated = true;
-    safeStorage.set('wobble-kitchen-gold-skin', 'true');
+    localStorage.setItem('wobble-kitchen-gold-skin', 'true');
     updateGoldColorOption();
     if (previewWibbley) updatePreviewLabel();
     addChatMessage("Secret Boss", "Metallic Gold is unlocked! Select its color swatch in the main menu.", "#f6e05e");
@@ -4934,7 +4885,7 @@ document.querySelectorAll('.color-btn').forEach(btn => {
         myColor = btn.dataset.color;
         selectedColorLabel = btn.dataset.name;
         goldSkinEnabled = selectingGold;
-        safeStorage.set('wobble-kitchen-gold-skin-enabled', String(goldSkinEnabled));
+        localStorage.setItem('wobble-kitchen-gold-skin-enabled', String(goldSkinEnabled));
         updateGoldColorOption();
         updatePreviewLabel();
         if (playerMat) {
@@ -6016,7 +5967,7 @@ function buildSecretHatPickups() {
 function collectSecretHat(id) {
     if (!HATS[id]?.secret || ownedHats.has(id)) return;
     ownedHats.add(id);
-    safeStorage.set('wobble-kitchen-owned-hats', JSON.stringify([...ownedHats]));
+    localStorage.setItem('wobble-kitchen-owned-hats', JSON.stringify([...ownedHats]));
     const pickup = secretHatPickups.find(item => item.id === id);
     if (pickup) {
         scene.remove(pickup.mesh);
@@ -6576,7 +6527,6 @@ function animate() {
 init3DWorld();
 window.addEventListener('DOMContentLoaded', initCharacterPreview);
 if (document.readyState !== 'loading') initCharacterPreview();
-}
 </script>
 </body>
 </html>
